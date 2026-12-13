@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NAVIGEN // Autonomous UGV Ground Control Station</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        dark: {
+                            900: '#07090e',
+                            800: '#0d111a',
+                            700: '#151c28',
+                            600: '#1e293b',
+                            500: '#334155',
+                        },
+                        accent: {
+                            green: '#10b981',
+                            emerald: '#059669',
+                            cyan: '#06b6d4',
+                            amber: '#f59e0b',
+                            rose: '#f43f5e',
+                            blue: '#3b82f6',
+                        }
+                    },
+                    fontFamily: {
+                        mono: ['JetBrains Mono', 'Fira Code', 'Courier New', 'monospace'],
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* Custom Scrollbars & Cyberpunk Robotics touches */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0d111a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #06b6d4;
+        }
+        .hud-grid {
+            background-image: linear-gradient(to right, rgba(6, 182, 212, 0.05) 1px, transparent 1px),
+                              linear-gradient(to bottom, rgba(6, 182, 212, 0.05) 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+        .glow-cyan {
+            box-shadow: 0 0 15px rgba(6, 182, 212, 0.3);
+        }
+        .glow-rose {
+            box-shadow: 0 0 20px rgba(244, 63, 94, 0.5);
+        }
+        .glow-emerald {
+            box-shadow: 0 0 15px rgba(16, 185, 129, 0.3);
+        }
+        @keyframes scanline {
+            0% { transform: translateY(-100%); }
+            100% { transform: translateY(1000%); }
+        }
+        .scanline::after {
+            content: "";
+            position: absolute;
+            top: 0; left: 0; right: 0; height: 2px;
+            background: linear-gradient(to right, transparent, rgba(6, 182, 212, 0.8), transparent);
+            animation: scanline 4s linear infinite;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body class="bg-dark-900 text-slate-100 font-sans h-screen flex flex-col overflow-hidden select-none hud-grid">
+
+    <!-- TOP BAR -->
+    <header class="bg-dark-800 border-b border-slate-800 px-4 py-2.5 flex items-center justify-between shrink-0 z-30 shadow-lg">
+        <div class="flex items-center space-x-4">
+            <div class="flex items-center space-x-2.5">
+                <div class="relative flex items-center justify-center w-9 h-9 bg-cyan-950 border border-cyan-500/50 rounded-lg glow-cyan">
+                    <i data-lucide="shield-check" class="w-5 h-5 text-cyan-400"></i>
+                    <span class="absolute -top-1 -right-1 w-2.5 h-2.5 bg-emerald-500 rounded-full animate-pulse"></span>
+                </div>
+                <div>
+                    <div class="flex items-center space-x-2">
+                        <h1 class="font-mono font-bold tracking-wider text-lg text-cyan-400">NAVIGEN</h1>
+                        <span class="text-xs px-1.5 py-0.5 bg-cyan-900/50 border border-cyan-700/50 text-cyan-300 font-mono rounded">v4.2-PRO</span>
+                    </div>
+                    <p class="text-[11px] text-slate-400 font-mono tracking-tight">Autonomous Vision-Based UGV Control Station (GPS-Denied)</p>
+                </div>
+            </div>
+
+            <div class="h-6 w-px bg-slate-700 mx-1 hidden md:block"></div>
+
+            <!-- Quick Status Badges -->
+            <div class="hidden lg:flex items-center space-x-3 text-xs font-mono">
+                <div class="flex items-center space-x-1.5 bg-dark-700 px-2.5 py-1 rounded border border-slate-700">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    <span class="text-slate-300">LINK: <strong class="text-emerald-400">50Hz (TCP)</strong></span>
+                </div>
+                <div class="flex items-center space-x-1.5 bg-dark-700 px-2.5 py-1 rounded border border-slate-700">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    <span class="text-slate-300">ROS2: <strong class="text-emerald-400">ACTIVE (/navigen/core)</strong></span>
+                </div>
+                <div class="flex items-center space-x-1.5 bg-dark-700 px-2.5 py-1 rounded border border-slate-700">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    <span class="text-slate-300">CAM: <strong class="text-emerald-400">1080p 60FPS</strong></span>
+                </div>
+                <div class="flex items-center space-x-1.5 bg-dark-700 px-2.5 py-1 rounded border border-slate-700">
+                    <i data-lucide="battery-charging" class="w-3.5 h-3.5 text-emerald-400"></i>
+                    <span class="text-slate-300">BATT: <strong id="top-battery" class="text-emerald-400">88%</strong> (24.8V)</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Operating Mode & E-Stop -->
+        <div class="flex items-center space-x-3">
+            <div id="mode-badge" class="px-3 py-1.5 rounded font-mono font-bold text-xs tracking-wider border transition-all duration-300 bg-emerald-950/80 border-emerald-500/50 text-emerald-400 flex items-center space-x-2">
+                <span id="mode-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+                <span id="mode-text">AUTONOMOUS</span>
+            </div>
+
+            <!-- Preset Scenario Selector for Judges -->
+            <div class="relative group">
+                <button class="px-2.5 py-1.5 bg-dark-700 hover:bg-dark-600 border border-slate-600 text-slate-200 text-xs font-mono rounded flex items-center space-x-1">
+                    <i data-lucide="play-circle" class="w-3.5 h-3.5 text-cyan-400"></i>
+                    <span>Presets</span>
+                </button>
+                <div class="absolute right-0 mt-1 w-48 bg-dark-800 border border-slate-700 rounded shadow-xl hidden group-hover:block z-50 text-xs">
+                    <button onclick="setPreset('normal')" class="w-full text-left px-3 py-2 hover:bg-dark-700 text-slate-200 border-b border-slate-700/50">Normal Field Patrol</button>
+                    <button onclick="setPreset('obstacle')" class="w-full text-left px-3 py-2 hover:bg-dark-700 text-slate-200 border-b border-slate-700/50 text-amber-400">⚠️ Obstacle Encounter</button>
+                    <button onclick="setPreset('gps_denied')" class="w-full text-left px-3 py-2 hover:bg-dark-700 text-slate-200 border-b border-slate-700/50 text-cyan-400">🛰️ GPS-Denied Cave</button>
+                    <button onclick="setPreset('low_confidence')" class="w-full text-left px-3 py-2 hover:bg-dark-700 text-slate-200 text-rose-400">🛑 Low Confidence Stop</button>
+                </div>
+            </div>
+
+            <button onclick="toggleFullscreen()" class="p-1.5 bg-dark-700 hover:bg-dark-600 border border-slate-700 rounded text-slate-300 hover:text-cyan-400" title="Toggle Fullscreen">
+                <i data-lucide="maximize" class="w-4 h-4"></i>
+            </button>
+
+            <!-- EMERGENCY STOP BUTTON -->
+            <button onclick="triggerEmergencyStop()" id="estop-btn" class="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white font-mono font-bold text-xs rounded border border-rose-400 glow-rose transition-all transform active:scale-95 flex items-center space-x-1.5 cursor-pointer">
+                <i data-lucide="octagon-alert" class="w-4 h-4 animate-bounce"></i>
+                <span>E-STOP</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- MAIN DASHBOARD CONTENT (3-COLUMN LAYOUT) -->
+    <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-2 p-2 overflow-hidden bg-dark-900">
+
+        <!-- LEFT PANEL: LIVE PERCEPTION (Cols 1-4) -->
+        <section class="lg:col-span-4 bg-dark-800 border border-slate-800 rounded-lg flex flex-col overflow-hidden shadow-md">
+            <div class="bg-dark-700/80 px-3 py-2 border-b border-slate-700/60 flex items-center justify-between text-xs font-mono">
+                <div class="flex items-center space-x-2 text-cyan-400 font-bold">
+                    <i data-lucide="video" class="w-4 h-4"></i>
+                    <span>LIVE PERCEPTION // YOLO11n + STEREO DEPTH</span>
+                </div>
+                <div class="flex items-center space-x-2 text-slate-400">
+                    <span id="cam-fps" class="text-emerald-400">58.4 FPS</span>
+                    <span class="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-ping"></span>
+                </div>
+            </div>
+
+            <!-- Camera Feed Container with Dynamic Overlays -->
+            <div class="relative flex-1 bg-black overflow-hidden scanline flex items-center justify-center">
+                <!-- Simulated Camera Feed Background (Outdoor Rough Terrain Video Simulation Canvas or Image) -->
+                <div id="camera-bg" class="absolute inset-0 bg-cover bg-center opacity-75 transition-all duration-500" style="background-image: url('https://images.unsplash.com/photo-1509316975850-ff9c5deb0cd9?auto=format&fit=crop&w=1200&q=80');"></div>
+                <div class="absolute inset-0 bg-gradient-to-t from-dark-900/90 via-transparent to-dark-900/30 pointer-events-none"></div>
+
+                <!-- YOLO Bounding Box Overlays -->
+                <div id="yolo-overlays" class="absolute inset-0 pointer-events-none">
+                    <!-- Bounding Box 1: Person -->
+                    <div id="box-person" class="absolute border-2 border-cyan-400 bg-cyan-500/10 rounded transition-all duration-200" style="top: 32%; left: 38%; width: 22%; height: 45%;">
+                        <div class="absolute -top-6 left-0 bg-cyan-900/90 border border-cyan-400 text-cyan-200 px-1.5 py-0.5 text-[10px] font-mono whitespace-nowrap rounded">
+                            Person #104 [0.93] | 3.8m
+                        </div>
+                        <div class="absolute bottom-1 right-1 w-2 h-2 bg-cyan-400 rounded-full animate-ping"></div>
+                    </div>
+                    <!-- Bounding Box 2: Boulder/Obstacle -->
+                    <div id="box-boulder" class="absolute border-2 border-amber-400 bg-amber-500/10 rounded transition-all duration-200" style="top: 48%; left: 12%; width: 28%; height: 38%;">
+                        <div class="absolute -top-6 left-0 bg-amber-900/90 border border-amber-400 text-amber-200 px-1.5 py-0.5 text-[10px] font-mono whitespace-nowrap rounded">
+                            Boulder #201 [0.89] | 1.8m ⚠️
+                        </div>
+                    </div>
+                </div>
+
+                <!-- HUD Overlay Elements on Camera -->
+                <div class="absolute top-3 left-3 bg-dark-900/80 border border-slate-700/80 backdrop-blur px-2 py-1.5 rounded text-[11px] font-mono space-y-0.5 pointer-events-none">
+                    <div class="text-cyan-400 font-bold flex items-center space-x-1">
+                        <i data-lucide="crosshair" class="w-3 h-3"></i>
+                        <span>OBSTACLE WARNING ZONES</span>
+                    </div>
+                    <div class="grid grid-cols-3 gap-1 pt-1 text-center font-bold">
+                        <div id="zone-left" class="bg-emerald-950/80 border border-emerald-600/50 text-emerald-400 px-1 py-0.5 rounded text-[10px]">LEFT: CLEAR</div>
+                        <div id="zone-center" class="bg-amber-950/80 border border-amber-600/50 text-amber-400 px-1 py-0.5 rounded text-[10px]">CENT: CAUTION</div>
+                        <div id="zone-right" class="bg-emerald-950/80 border border-emerald-600/50 text-emerald-400 px-1 py-0.5 rounded text-[10px]">RIGHT: CLEAR</div>
+                    </div>
+                </div>
+
+                <!-- Navigation Direction Badge on Camera -->
+                <div class="absolute bottom-3 left-3 right-3 bg-dark-900/85 border border-cyan-500/40 backdrop-blur p-2 rounded flex items-center justify-between text-xs font-mono">
+                    <div class="flex items-center space-x-2">
+                        <div class="w-7 h-7 bg-cyan-950 border border-cyan-400 rounded flex items-center justify-center text-cyan-400 font-bold">
+                            <i data-lucide="navigation" class="w-4 h-4 transform rotate-45"></i>
+                        </div>
+                        <div>
+                            <div class="text-[10px] text-slate-400">RECOMMENDED PATH DIRECTIVE</div>
+                            <div id="nav-directive" class="text-cyan-300 font-bold">SLIGHT RIGHT (Avoiding Boulder #201)</div>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-[10px] text-slate-400">DEPTH MAP</div>
+                        <div class="text-emerald-400 font-bold">STEREO ACTIVE (3.2m avg)</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Perception Stats Footer -->
+            <div class="bg-dark-700/50 p-2.5 border-t border-slate-700/60 grid grid-cols-3 gap-2 text-center text-xs font-mono">
+                <div class="bg-dark-800 p-1.5 rounded border border-slate-700">
+                    <div class="text-slate-400 text-[10px]">DETECTED OBJECTS</div>
+                    <div id="stat-objects" class="text-cyan-400 font-bold">2 Entities (Person, Boulder)</div>
+                </div>
+                <div class="bg-dark-800 p-1.5 rounded border border-slate-700">
+                    <div class="text-slate-400 text-[10px]">RELATIVE DEPTH</div>
+                    <div class="text-emerald-400 font-bold">0.5m - 12.0m Range</div>
+                </div>
+                <div class="bg-dark-800 p-1.5 rounded border border-slate-700">
+                    <div class="text-slate-400 text-[10px]">TRAVERSABILITY</div>
+                    <div id="stat-traversability" class="text-emerald-400 font-bold">92% SAFE CORRIDOR</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- CENTER PANEL: NAVIGATION MAP & ROUTE PLANNING (Cols 5-8) -->
+        <section class="lg:col-span-5 bg-dark-800 border border-slate-800 rounded-lg flex flex-col overflow-hidden shadow-md">
+            <div class="bg-dark-700/80 px-3 py-2 border-b border-slate-700/60 flex items-center justify-between text-xs font-mono">
+                <div class="flex items-center space-x-2 text-cyan-400 font-bold">
+                    <i data-lucide="map" class="w-4 h-4"></i>
+                    <span>NAVIGATION MAP // OCCUPANCY GRID & LOCAL PLANNER</span>
+                </div>
+                <div class="flex items-center space-x-1.5">
+                    <button onclick="zoomMap(0.1)" class="px-2 py-0.5 bg-dark-600 hover:bg-dark-500 rounded border border-slate-600 text-slate-300">+</button>
+                    <button onclick="zoomMap(-0.1)" class="px-2 py-0.5 bg-dark-600 hover:bg-dark-500 rounded border border-slate-600 text-slate-300">-</button>
+                    <button onclick="resetMap()" class="px-2 py-0.5 bg-dark-600 hover:bg-dark-500 rounded border border-slate-600 text-slate-300">Reset</button>
+                </div>
+            </div>
+
+            <!-- Interactive 2D Map Canvas Container -->
+            <div id="map-container" class="relative flex-1 bg-dark-900 overflow-hidden cursor-crosshair flex items-center justify-center">
+                <canvas id="nav-map-canvas" class="absolute inset-0 w-full h-full"></canvas>
+
+                <!-- Map Legend Overlay -->
+                <div class="absolute bottom-3 left-3 bg-dark-900/90 border border-slate-700/80 backdrop-blur p-2 rounded text-[10px] font-mono space-y-1 pointer-events-none">
+                    <div class="font-bold text-slate-300 mb-0.5">MAP LEGEND</div>
+                    <div class="flex items-center space-x-2">
+                        <span class="w-3 h-3 bg-cyan-500 rounded-sm inline-block"></span>
+                        <span class="text-slate-300">Planned Global Route</span>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <span class="w-3 h-3 bg-amber-400 rounded-sm inline-block"></span>
+                        <span class="text-slate-300">Local Trajectory / Costmap</span>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <span class="w-3 h-3 bg-rose-500 rounded-sm inline-block"></span>
+                        <span class="text-slate-300">Detected Obstacle</span>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <span class="w-3 h-3 bg-emerald-500 rounded-sm inline-block"></span>
+                        <span class="text-slate-300">Traversable Terrain</span>
+                    </div>
+                </div>
+
+                <!-- Destination Mode Banner (When Active) -->
+                <div id="dest-mode-banner" class="absolute top-3 left-1/2 transform -translate-x-1/2 bg-cyan-950/90 border border-cyan-400 text-cyan-300 px-3 py-1.5 rounded-full text-xs font-mono hidden shadow-lg animate-pulse flex items-center space-x-2">
+                    <i data-lucide="crosshair" class="w-3.5 h-3.5"></i>
+                    <span>CLICK ANYWHERE ON MAP TO SET DESTINATION</span>
+                </div>
+            </div>
+
+            <!-- Destination & Route Planning Panel -->
+            <div class="bg-dark-700/60 p-3 border-t border-slate-700/60 space-y-2.5 font-mono text-xs">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center space-x-2">
+                        <button onclick="toggleSetDestinationMode()" id="btn-set-dest" class="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded flex items-center space-x-1.5 shadow transition-all">
+                            <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+                            <span id="set-dest-text">Set Destination</span>
+                        </button>
+                        <div class="text-slate-300">
+                            Dist: <strong id="route-distance" class="text-cyan-400">42.5m</strong> | ETA: <strong id="route-eta" class="text-cyan-400">32s</strong>
+                        </div>
+                    </div>
+                    <div id="route-status-badge" class="px-2 py-0.5 bg-emerald-950 text-emerald-400 border border-emerald-600/50 rounded text-[11px]">
+                        ROUTE VALIDATED
+                    </div>
+                </div>
+
+                <!-- Pipeline Mini Flowchart -->
+                <div class="bg-dark-800 p-2 rounded border border-slate-700/80 flex items-center justify-between text-[10px] text-slate-300 text-center">
+                    <div class="flex-1 px-1 py-1 bg-dark-700 rounded border border-slate-600">
+                        <div class="text-slate-400">1</div>
+                        <div class="font-bold text-cyan-400">CURRENT POS</div>
+                    </div>
+                    <span class="text-cyan-500 font-bold px-1">→</span>
+                    <div class="flex-1 px-1 py-1 bg-dark-700 rounded border border-slate-600">
+                        <div class="text-slate-400">2</div>
+                        <div class="font-bold text-cyan-400">GLOBAL PLANNER</div>
+                    </div>
+                    <span class="text-cyan-500 font-bold px-1">→</span>
+                    <div class="flex-1 px-1 py-1 bg-dark-700 rounded border border-slate-600">
+                        <div class="text-slate-400">3</div>
+                        <div class="font-bold text-emerald-400">SAFE ROUTE</div>
+                    </div>
+                    <span class="text-cyan-500 font-bold px-1">→</span>
+                    <div class="flex-1 px-1 py-1 bg-dark-700 rounded border border-slate-600">
+                        <div class="text-slate-400">4</div>
+                        <div class="font-bold text-cyan-400">LOCAL PLANNER</div>
+                    </div>
+                    <span class="text-cyan-500 font-bold px-1">→</span>
+                    <div class="flex-1 px-1 py-1 bg-dark-700 rounded border border-slate-600">
+                        <div class="text-slate-400">5</div>
+                        <div class="font-bold text-emerald-400">UGV</div>
+                    </div>
+                </div>
+
+                <!-- Action Buttons -->
+                <div class="grid grid-cols-5 gap-1.5">
+                    <button onclick="planRoute()" class="px-2 py-1.5 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded flex items-center justify-center space-x-1 shadow">
+                        <i data-lucide="route" class="w-3 h-3"></i>
+                        <span>PLAN</span>
+                    </button>
+                    <button onclick="startAutonomous()" class="px-2 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded flex items-center justify-center space-x-1 shadow">
+                        <i data-lucide="play" class="w-3 h-3"></i>
+                        <span>START</span>
+                    </button>
+                    <button onclick="pauseAutonomous()" class="px-2 py-1.5 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded flex items-center justify-center space-x-1 shadow">
+                        <i data-lucide="pause" class="w-3 h-3"></i>
+                        <span>PAUSE</span>
+                    </button>
+                    <button onclick="replanRoute()" class="px-2 py-1.5 bg-cyan-700 hover:bg-cyan-600 text-white font-bold rounded flex items-center justify-center space-x-1 shadow">
+                        <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+                        <span>REPLAN</span>
+                    </button>
+                    <button onclick="clearDestination()" class="px-2 py-1.5 bg-slate-700 hover:bg-slate-600 text-slate-200 font-bold rounded flex items-center justify-center space-x-1 shadow">
+                        <i data-lucide="x" class="w-3 h-3"></i>
+                        <span>CLEAR</span>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- RIGHT PANEL: ROBOT STATUS, NAVIGATION, SAFETY, MANUAL CONTROL (Cols 9-12) -->
+        <section class="lg:col-span-3 bg-dark-800 border border-slate-800 rounded-lg flex flex-col overflow-hidden shadow-md">
+            <div class="bg-dark-700/80 px-3 py-2 border-b border-slate-700/60 flex items-center justify-between text-xs font-mono">
+                <div class="flex items-center space-x-2 text-cyan-400 font-bold">
+                    <i data-lucide="cpu" class="w-4 h-4"></i>
+                    <span>ROBOT STATUS & SAFETY CONTROL</span>
+                </div>
+                <div class="text-emerald-400 font-bold">RTAB-SLAM OK</div>
+            </div>
+
+            <!-- Scrollable Telemetry & Status Area -->
+            <div class="flex-1 overflow-y-auto p-3 space-y-3 font-mono text-xs">
+
+                <!-- Navigation Status Large Indicator -->
+                <div id="nav-status-card" class="p-3 bg-emerald-950/60 border border-emerald-500/60 rounded-lg text-center shadow-lg transition-all duration-300">
+                    <div class="text-[10px] text-slate-400 mb-0.5">NAVIGATION STATE</div>
+                    <div id="nav-status-text" class="text-lg font-bold text-emerald-400 tracking-wider">NAVIGATING</div>
+                </div>
+
+                <!-- Confidence-Aware Safety Indicator -->
+                <div class="bg-dark-700/50 p-2.5 rounded-lg border border-slate-700 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-slate-400 text-[11px]">NAVIGATION CONFIDENCE</span>
+                        <span id="conf-val" class="text-emerald-400 font-bold text-sm">87%</span>
+                    </div>
+                    <div class="w-full bg-dark-900 h-2 rounded-full overflow-hidden border border-slate-700">
+                        <div id="conf-bar" class="bg-emerald-500 h-full transition-all duration-500" style="width: 87%;"></div>
+                    </div>
+                    <div class="flex items-center justify-between text-[10px]">
+                        <span class="text-slate-400">ACTION POLICY:</span>
+                        <span id="conf-policy" class="text-emerald-300 font-bold">HIGH CONFIDENCE → NORMAL SPEED</span>
+                    </div>
+                </div>
+
+                <!-- Safety Panel -->
+                <div class="bg-dark-700/50 p-2.5 rounded-lg border border-slate-700 space-y-1.5">
+                    <div class="text-cyan-400 font-bold flex items-center space-x-1 text-[11px]">
+                        <i data-lucide="shield-alert" class="w-3.5 h-3.5"></i>
+                        <span>ACTIVE SAFETY SUPERVISOR</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 text-[11px] pt-1">
+                        <div class="bg-dark-800 p-1.5 rounded border border-slate-700">
+                            <span class="text-slate-400 block text-[9px]">COLLISION RISK</span>
+                            <span id="safety-risk" class="text-emerald-400 font-bold">LOW (12%)</span>
+                        </div>
+                        <div class="bg-dark-800 p-1.5 rounded border border-slate-700">
+                            <span class="text-slate-400 block text-[9px]">NEAREST OBSTACLE</span>
+                            <span id="safety-obstacle" class="text-amber-400 font-bold">Boulder (1.8m)</span>
+                        </div>
+                        <div class="bg-dark-800 p-1.5 rounded border border-slate-700">
+                            <span class="text-slate-400 block text-[9px]">OBSTACLE DIRECTION</span>
+                            <span id="safety-dir" class="text-amber-400 font-bold">CENTER-LEFT</span>
+                        </div>
+                        <div class="bg-dark-800 p-1.5 rounded border border-slate-700">
+                            <span class="text-slate-400 block text-[9px]">SAFETY STATE</span>
+                            <span id="safety-state" class="text-emerald-400 font-bold">NOMINAL</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Robot Telemetry Metrics Grid -->
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="bg-dark-700/40 p-2 rounded border border-slate-700">
+                        <div class="text-[10px] text-slate-400">POSITION (X / Y)</div>
+                        <div class="text-cyan-300 font-bold" id="telemetry-pos">X: 48.2m Y: 12.5m</div>
+                    </div>
+                    <div class="bg-dark-700/40 p-2 rounded border border-slate-700">
+                        <div class="text-[10px] text-slate-400">HEADING (YAW)</div>
+                        <div class="text-cyan-300 font-bold" id="telemetry-heading">142.6° (SE)</div>
+                    </div>
+                    <div class="bg-dark-700/40 p-2 rounded border border-slate-700">
+                        <div class="text-[10px] text-slate-400">LINEAR VELOCITY</div>
+                        <div class="text-emerald-400 font-bold" id="telemetry-vel">1.42 m/s</div>
+                    </div>
+                    <div class="bg-dark-700/40 p-2 rounded border border-slate-700">
+                        <div class="text-[10px] text-slate-400">ANGULAR VELOCITY</div>
+                        <div class="text-emerald-400 font-bold" id="telemetry-ang">0.02 rad/s</div>
+                    </div>
+                    <div class="bg-dark-700/40 p-2 rounded border border-slate-700">
+                        <div class="text-[10px] text-slate-400">CPU / GPU LOAD</div>
+                        <div class="text-slate-200 font-bold">34% / <span class="text-cyan-400">68%</span></div>
+                    </div>
+                    <div class="bg-dark-700/40 p-2 rounded border border-slate-700">
+                        <div class="text-[10px] text-slate-400">LOCALIZATION CONF</div>
+                        <div class="text-emerald-400 font-bold">94.2% (Visual)</div>
+                    </div>
+                </div>
+
+                <!-- Manual Control Section (Collapsible / Active in Manual Mode) -->
+                <div class="bg-dark-700/60 p-2.5 rounded-lg border border-slate-700 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-cyan-400 font-bold flex items-center space-x-1 text-[11px]">
+                            <i data-lucide="gamepad-2" class="w-3.5 h-3.5"></i>
+                            <span>MANUAL OVERRIDE KEYPAD</span>
+                        </span>
+                        <span id="manual-mode-indicator" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">LOCKED (AUTONOMOUS)</span>
+                    </div>
+
+                    <!-- Keypad Grid -->
+                    <div class="grid grid-cols-3 gap-1.5 pt-1">
+                        <div></div>
+                        <button onclick="manualDrive('FORWARD')" class="manual-btn py-1.5 bg-dark-800 hover:bg-dark-600 border border-slate-600 rounded text-slate-300 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed" disabled>▲ FWD</button>
+                        <div></div>
+                        <button onclick="manualDrive('LEFT')" class="manual-btn py-1.5 bg-dark-800 hover:bg-dark-600 border border-slate-600 rounded text-slate-300 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed" disabled>◀ LEFT</button>
+                        <button onclick="manualDrive('STOP')" class="manual-btn py-1.5 bg-rose-950/80 hover:bg-rose-900 border border-rose-700 rounded text-rose-300 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed" disabled>⏹ STOP</button>
+                        <button onclick="manualDrive('RIGHT')" class="manual-btn py-1.5 bg-dark-800 hover:bg-dark-600 border border-slate-600 rounded text-slate-300 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed" disabled>RIGHT ▶</button>
+                        <div></div>
+                        <button onclick="manualDrive('REVERSE')" class="manual-btn py-1.5 bg-dark-800 hover:bg-dark-600 border border-slate-600 rounded text-slate-300 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed" disabled>▼ REV</button>
+                        <div></div>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+    </div>
+
+    <!-- BOTTOM PANEL: SYSTEM PIPELINE & ROS2 LOGS -->
+    <footer class="bg-dark-800 border-t border-slate-800 p-2 shrink-0 z-30">
+        <div class="flex flex-col lg:flex-row items-center justify-between gap-2">
+            
+            <!-- Autonomous Pipeline Health Chain -->
+            <div class="flex items-center space-x-1 overflow-x-auto w-full lg:w-auto py-1 text-[10px] font-mono">
+                <div class="text-slate-400 uppercase font-bold mr-1 shrink-0">PIPELINE:</div>
+                
+                <div class="pipeline-node flex items-center space-x-1 bg-dark-700 px-2 py-1 rounded border border-slate-700 shrink-0">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    <span class="text-slate-200">CAMERA</span>
+                </div>
+                <span class="text-cyan-500">→</span>
+
+                <div class="pipeline-node flex items-center space-x-1 bg-dark-700 px-2 py-1 rounded border border-slate-700 shrink-0">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    <span class="text-slate-200">YOLO11n</span>
+                </div>
+                <span class="text-cyan-500">→</span>
+
+                <div class="pipeline-node flex items-center space-x-1 bg-dark-700 px-2 py-1 rounded border border-slate-700 shrink-0">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    <span class="text-slate-200">TRACKING</span>
+                </div>
+                <span class="text-cyan-500">→</span>
+
+                <div class="pipeline-node flex items-center space-x-1 bg-dark-700 px-2 py-1 rounded border border-slate-700 shrink-0">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    <span class="text-slate-200">DEPTH</span>
+                </div>
+                <span class="text-cyan-500">→</span>
+
+                <div class="pipeline-node flex items-center space-x-1 bg-dark-700 px-2 py-1 rounded border border-slate-700 shrink-0">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    <span class="text-slate-200">TRAVERSABILITY</span>
+                </div>
+                <span class="text-cyan-500">→</span>
+
+                <div class="pipeline-node flex items-center space-x-1 bg-dark-700 px-2 py-1 rounded border border-slate-700 shrink-0">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    <span class="text-slate-200">COST MAP</span>
+                </div>
+                <span class="text-cyan-500">→</span>
+
+                <div class="pipeline-node flex items-center space-x-1 bg-dark-700 px-2 py-1 rounded border border-slate-700 shrink-0">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    <span class="text-slate-200">LOCAL PLANNER</span>
+                </div>
+                <span class="text-cyan-500">→</span>
+
+                <div class="pipeline-node flex items-center space-x-1 bg-dark-700 px-2 py-1 rounded border border-slate-700 shrink-0">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    <span class="text-slate-200">SAFETY CTRL</span>
+                </div>
+                <span class="text-cyan-500">→</span>
+
+                <div class="pipeline-node flex items-center space-x-1 bg-dark-700 px-2 py-1 rounded border border-slate-700 shrink-0">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    <span class="text-slate-200">/cmd_vel</span>
+                </div>
+                <span class="text-cyan-500">→</span>
+
+                <div class="pipeline-node flex items-center space-x-1 bg-dark-700 px-2 py-1 rounded border border-slate-700 shrink-0">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span class="text-emerald-400 font-bold">UGV HW</span>
+                </div>
+            </div>
+
+            <!-- Live ROS2 Log Ticker / Console -->
+            <div class="w-full lg:w-96 bg-dark-900 border border-slate-700/80 rounded px-2.5 py-1 text-[11px] font-mono flex items-center space-x-2 text-slate-300">
+                <span class="text-cyan-400 font-bold shrink-0">[ROS2]:</span>
+                <span id="ros-log-ticker" class="truncate text-slate-300">Publishing Twist velocity (v=1.42, w=0.02) to /navigen/cmd_vel</span>
+            </div>
+
+        </div>
+    </footer>
+
+    <!-- INTERACTIVE SCRIPT -->
+    <script>
+        // Initialize Lucide icons
+        lucide.createIcons();
+
+        // Application State
+        let state = {
+            mode: 'AUTONOMOUS', // AUTONOMOUS, MANUAL, PAUSED, EMERGENCY_STOP
+            battery: 88,
+            confidence: 87,
+            isSelectingDest: false,
+            rover: { x: 120, y: 180, heading: 45, vel: 1.42 },
+            destination: { x: 380, y: 90, active: true },
+            obstacles: [
+                { x: 180, y: 140, radius: 25, label: 'Boulder #201' },
+                { x: 280, y: 220, radius: 20, label: 'Person #104' }
+            ],
+            mapZoom: 1.0,
+            mapPanX: 0,
+            mapPanY: 0
+        };
+
+        // Canvas Map setup
+        const canvas = document.getElementById('nav-map-canvas');
+        const ctx = canvas.getContext('2d');
+
+        function resizeCanvas() {
+            const container = document.getElementById('map-container');
+            canvas.width = container.clientWidth;
+            canvas.height = container.clientHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // Map Click Interaction for Destination setting
+        canvas.addEventListener('click', (e) => {
+            if (!state.isSelectingDest) return;
+            const rect = canvas.getBoundingClientRect();
+            const clickX = e.clientX - rect.left;
+            const clickY = e.clientY - rect.top;
+
+            state.destination = { x: clickX, y: clickY, active: true };
+            state.isSelectingDest = false;
+            document.getElementById('dest-mode-banner').classList.add('hidden');
+            document.getElementById('set-dest-text').textContent = 'Set Destination';
+            document.getElementById('btn-set-dest').classList.remove('bg-rose-600', 'animate-pulse');
+            document.getElementById('btn-set-dest').classList.add('bg-cyan-600');
+
+            logRosMessage("New destination waypoint set at coordinates (" + Math.round(clickX) + ", " + Math.round(clickY) + ")");
+            updateUI();
+        });
+
+        function toggleSetDestinationMode() {
+            state.isSelectingDest = !state.isSelectingDest;
+            const banner = document.getElementById('dest-mode-banner');
+            const btn = document.getElementById('btn-set-dest');
+            if (state.isSelectingDest) {
+                banner.classList.remove('hidden');
+                btn.textContent = 'Cancel Selection';
+                btn.classList.remove('bg-cyan-600');
+                btn.classList.add('bg-rose-600', 'animate-pulse');
+            } else {
+                banner.classList.add('hidden');
+                btn.textContent = 'Set Destination';
+                btn.classList.remove('bg-rose-600', 'animate-pulse');
+                btn.classList.add('bg-cyan-600');
+            }
+        }
+
+        // Render Map Loop
+        function renderMap() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw Grid background
+            ctx.strokeStyle = 'rgba(30, 41, 59, 0.4)';
+            ctx.lineWidth = 1;
+            const gridSize = 40;
+            for (let x = 0; x < canvas.width; x += gridSize) {
+                ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+            }
+            for (let y = 0; y < canvas.height; y += gridSize) {
+                ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+            }
+
+            // Draw Traversable Mapped Area (Explored Region)
+            ctx.fillStyle = 'rgba(16, 185, 129, 0.05)';
+            ctx.beginPath();
+            ctx.arc(state.rover.x, state.rover.y, 180, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Draw High-Cost Risk Regions
+            state.obstacles.forEach(obs => {
+                const grad = ctx.createRadialGradient(obs.x, obs.y, 5, obs.x, obs.y, obs.radius * 2);
+                grad.addColorStop(0, 'rgba(244, 63, 94, 0.35)');
+                grad.addColorStop(1, 'rgba(244, 63, 94, 0)');
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.arc(obs.x, obs.y, obs.radius * 2, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // Draw Planned Global Route (Cyan Polyline)
+            if (state.destination.active) {
+                ctx.strokeStyle = '#06b6d4';
+                ctx.lineWidth = 3;
+                ctx.setLineDash([6, 4]);
+                ctx.beginPath();
+                ctx.moveTo(state.rover.x, state.rover.y);
+                // Intermediate waypoint curve
+                const midX = (state.rover.x + state.destination.x) / 2 + 30;
+                const midY = (state.rover.y + state.destination.y) / 2 - 40;
+                ctx.quadraticCurveTo(midX, midY, state.destination.x, state.destination.y);
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                // Draw Destination Waypoint Marker
+                ctx.fillStyle = '#f43f5e';
+                ctx.beginPath();
+                ctx.arc(state.destination.x, state.destination.y, 8, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                // Destination label
+                ctx.fillStyle = '#f43f5e';
+                ctx.font = '10px JetBrains Mono';
+                ctx.fillText('DESTINATION', state.destination.x + 12, state.destination.y + 4);
+            }
+
+            // Draw Obstacles
+            state.obstacles.forEach(obs => {
+                ctx.fillStyle = '#f43f5e';
+                ctx.beginPath();
+                ctx.arc(obs.x, obs.y, obs.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+
+                ctx.fillStyle = '#ff8095';
+                ctx.font = '10px JetBrains Mono';
+                ctx.fillText(obs.label, obs.x + obs.radius + 4, obs.y + 3);
+            });
+
+            // Draw Rover Current Position (Icon & Heading)
+            ctx.save();
+            ctx.translate(state.rover.x, state.rover.y);
+            ctx.rotate((state.rover.heading * Math.PI) / 180);
+
+            // Rover Body
+            ctx.fillStyle = '#38bdf8';
+            ctx.strokeStyle = '#0284c7';
+            ctx.lineWidth = 2;
+            ctx.fillRect(-14, -10, 28, 20);
+            ctx.strokeRect(-14, -10, 28, 20);
+
+            // Direction Arrow / Camera Cone
+            ctx.fillStyle = '#10b981';
+            ctx.beginPath();
+            ctx.moveTo(18, 0);
+            ctx.lineTo(10, -7);
+            ctx.lineTo(10, 7);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.restore();
+
+            // Rover Label
+            ctx.fillStyle = '#38bdf8';
+            ctx.font = 'bold 11px JetBrains Mono';
+            ctx.fillText('NAVIGEN UGV', state.rover.x + 18, state.rover.y - 12);
+
+            requestAnimationFrame(renderMap);
+        }
+        requestAnimationFrame(renderMap);
+
+        // Simulation Loop for Rover Movement & Real-time Telemetry
+        setInterval(() => {
+            if (state.mode === 'AUTONOMOUS' && state.destination.active) {
+                // Move rover slightly towards destination
+                const dx = state.destination.x - state.rover.x;
+                const dy = state.destination.y - state.rover.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist > 10) {
+                    state.rover.x += (dx / dist) * 0.8;
+                    state.rover.y += (dy / dist) * 0.8;
+                    state.rover.heading = Math.atan2(dy, dx) * (180 / Math.PI);
+                }
+            } else if (state.mode === 'MANUAL') {
+                // Manual movement handled by buttons
+            }
+            updateTelemetryDisplay();
+        }, 100);
+
+        function updateTelemetryDisplay() {
+            document.getElementById('telemetry-pos').textContent = `X: ${(state.rover.x * 0.1).toFixed(1)}m Y: ${(state.rover.y * 0.1).toFixed(1)}m`;
+            document.getElementById('telemetry-heading').textContent = `${state.rover.heading.toFixed(1)}°`;
+            document.getElementById('top-battery').textContent = `${state.battery}%`;
+        }
+
+        // Mode Switching Actions
+        function setMode(newMode) {
+            state.mode = newMode;
+            const badge = document.getElementById('mode-badge');
+            const dot = document.getElementById('mode-dot');
+            const text = document.getElementById('mode-text');
+            const manualBtns = document.querySelectorAll('.manual-btn');
+            const manualInd = document.getElementById('manual-mode-indicator');
+
+            if (newMode === 'AUTONOMOUS') {
+                badge.className = "px-3 py-1.5 rounded font-mono font-bold text-xs tracking-wider border transition-all duration-300 bg-emerald-950/80 border-emerald-500/50 text-emerald-400 flex items-center space-x-2";
+                dot.className = "w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping";
+                text.textContent = "AUTONOMOUS";
+                manualBtns.forEach(b => b.disabled = true);
+                manualInd.textContent = "LOCKED (AUTONOMOUS)";
+                manualInd.className = "text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700";
+                setNavStatus("NAVIGATING", "emerald");
+                logRosMessage("Switched operating mode to AUTONOMOUS.");
+            } else if (newMode === 'MANUAL') {
+                badge.className = "px-3 py-1.5 rounded font-mono font-bold text-xs tracking-wider border transition-all duration-300 bg-cyan-950/80 border-cyan-500/50 text-cyan-400 flex items-center space-x-2";
+                dot.className = "w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping";
+                text.textContent = "MANUAL OVERRIDE";
+                manualBtns.forEach(b => b.disabled = false);
+                manualInd.textContent = "ACTIVE";
+                manualInd.className = "text-[10px] px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-400 border border-cyan-600";
+                setNavStatus("MANUAL OVERRIDE", "cyan");
+                logRosMessage("Operator engaged MANUAL OVERRIDE mode.");
+            } else if (newMode === 'PAUSED') {
+                badge.className = "px-3 py-1.5 rounded font-mono font-bold text-xs tracking-wider border transition-all duration-300 bg-amber-950/80 border-amber-500/50 text-amber-400 flex items-center space-x-2";
+                dot.className = "w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping";
+                text.textContent = "PAUSED";
+                manualBtns.forEach(b => b.disabled = true);
+                manualInd.textContent = "PAUSED";
+                setNavStatus("SAFETY STOP / PAUSED", "amber");
+                logRosMessage("Autonomous navigation paused by operator.");
+            } else if (newMode === 'EMERGENCY_STOP') {
+                badge.className = "px-3 py-1.5 rounded font-mono font-bold text-xs tracking-wider border transition-all duration-300 bg-rose-950/80 border-rose-500/80 text-rose-400 flex items-center space-x-2 animate-pulse";
+                dot.className = "w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping";
+                text.textContent = "EMERGENCY STOP";
+                manualBtns.forEach(b => b.disabled = true);
+                manualInd.textContent = "ESTOPPED";
+                setNavStatus("EMERGENCY STOP", "rose");
+                logRosMessage("🚨 EMERGENCY STOP TRIGGERED! Motors killed.");
+            }
+        }
+
+        function setNavStatus(statusText, color) {
+            const card = document.getElementById('nav-status-card');
+            const txt = document.getElementById('nav-status-text');
+            txt.textContent = statusText;
+            if (color === 'emerald') {
+                card.className = "p-3 bg-emerald-950/60 border border-emerald-500/60 rounded-lg text-center shadow-lg transition-all duration-300";
+                txt.className = "text-lg font-bold text-emerald-400 tracking-wider";
+            } else if (color === 'amber') {
+                card.className = "p-3 bg-amber-950/60 border border-amber-500/60 rounded-lg text-center shadow-lg transition-all duration-300";
+                txt.className = "text-lg font-bold text-amber-400 tracking-wider";
+            } else if (color === 'rose') {
+                card.className = "p-3 bg-rose-950/60 border border-rose-500/80 rounded-lg text-center shadow-lg transition-all duration-300 animate-pulse";
+                txt.className = "text-lg font-bold text-rose-400 tracking-wider";
+            } else if (color === 'cyan') {
+                card.className = "p-3 bg-cyan-950/60 border border-cyan-500/60 rounded-lg text-center shadow-lg transition-all duration-300";
+                txt.className = "text-lg font-bold text-cyan-400 tracking-wider";
+            }
+        }
+
+        function triggerEmergencyStop() {
+            setMode('EMERGENCY_STOP');
+        }
+
+        function startAutonomous() {
+            setMode('AUTONOMOUS');
+            logRosMessage("Resumed autonomous mission execution.");
+        }
+
+        function pauseAutonomous() {
+            setMode('PAUSED');
+            logRosMessage("Autonomous execution paused.");
+        }
+
+        function planRoute() {
+            logRosMessage("Global Planner re-computing optimal path to destination...");
+            setTimeout(() => {
+                logRosMessage("Global route planned successfully. 4 waypoints generated.");
+            }, 400);
+        }
+
+        function replanRoute() {
+            setNavStatus("REPLANNING", "cyan");
+            logRosMessage("Dynamic local replanning triggered around obstacle #201.");
+            setTimeout(() => {
+                setNavStatus("NAVIGATING", "emerald");
+                logRosMessage("Replanning complete. Resuming safe corridor trajectory.");
+            }, 800);
+        }
+
+        function clearDestination() {
+            state.destination.active = false;
+            logRosMessage("Destination waypoint cleared.");
+        }
+
+        function manualDrive(direction) {
+            if (state.mode !== 'MANUAL') return;
+            logRosMessage(`Manual command executed: ${direction}`);
+        }
+
+        function zoomMap(delta) {
+            state.mapZoom = Math.max(0.5, Math.min(2.0, state.mapZoom + delta));
+            logRosMessage(`Map zoom adjusted to ${(state.mapZoom * 100).toFixed(0)}%`);
+        }
+
+        function resetMap() {
+            state.rover.x = 120;
+            state.rover.y = 180;
+            state.rover.heading = 45;
+            logRosMessage("Map view and pose reset to default origin.");
+        }
+
+        function logRosMessage(msg) {
+            document.getElementById('ros-log-ticker').textContent = msg;
+        }
+
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen();
+            } else {
+                if (document.exitFullscreen) {
+                    document.exitFullscreen();
+                }
+            }
+        }
+
+        // Presets for SIH Judges demonstration
+        function setPreset(type) {
+            if (type === 'normal') {
+                setMode('AUTONOMOUS');
+                state.confidence = 94;
+                document.getElementById('conf-val').textContent = '94%';
+                document.getElementById('conf-bar').style.width = '94%';
+                document.getElementById('conf-bar').className = 'bg-emerald-500 h-full transition-all duration-500';
+                document.getElementById('conf-policy').textContent = 'HIGH CONFIDENCE → NORMAL SPEED';
+                document.getElementById('safety-risk').textContent = 'LOW (8%)';
+                document.getElementById('safety-state').textContent = 'NOMINAL';
+                logRosMessage("Preset loaded: Normal Field Patrol (Confidence 94%)");
+            } else if (type === 'obstacle') {
+                setMode('AUTONOMOUS');
+                state.confidence = 81;
+                document.getElementById('conf-val').textContent = '81%';
+                document.getElementById('conf-bar').style.width = '81%';
+                document.getElementById('conf-bar').className = 'bg-amber-500 h-full transition-all duration-500';
+                document.getElementById('conf-policy').textContent = 'MEDIUM CONFIDENCE → REDUCED SPEED';
+                document.getElementById('safety-risk').textContent = 'MEDIUM (42%)';
+                document.getElementById('safety-state').textContent = 'CAUTION // SLOW + REPLAN';
+                setNavStatus("OBSTACLE DETECTED", "amber");
+                logRosMessage("⚠️ Preset loaded: Obstacle Encounter (Boulder #201 in center path)");
+            } else if (type === 'gps_denied') {
+                setMode('AUTONOMOUS');
+                state.confidence = 89;
+                document.getElementById('conf-val').textContent = '89%';
+                document.getElementById('conf-bar').style.width = '89%';
+                document.getElementById('conf-policy').textContent = 'GPS-DENIED → RTAB-MAP VISUAL SLAM ACTIVE';
+                document.getElementById('safety-risk').textContent = 'LOW (14%)';
+                document.getElementById('safety-state').textContent = 'VISUAL SLAM ACTIVE';
+                logRosMessage("🛰️ Preset loaded: GPS-Denied Cave Traverse (Inertial + Visual Odometry)");
+            } else if (type === 'low_confidence') {
+                setMode('PAUSED');
+                state.confidence = 46;
+                document.getElementById('conf-val').textContent = '46%';
+                document.getElementById('conf-bar').style.width = '46%';
+                document.getElementById('conf-bar').className = 'bg-rose-500 h-full transition-all duration-500';
+                document.getElementById('conf-policy').textContent = 'LOW CONFIDENCE → STOP / RELOCALIZE';
+                document.getElementById('safety-risk').textContent = 'HIGH (88%)';
+                document.getElementById('safety-state').textContent = 'SAFETY STOP';
+                setNavStatus("SAFETY STOP", "rose");
+                logRosMessage("🛑 Preset loaded: Low Confidence (Lighting drop -> Relocalizing)");
+            }
+        }
+    </script>
+</body>
+</html>

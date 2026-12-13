@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# ROS 2 generated files
+build/
+install/
+log/
+
+# IDE and system files
+.vscode/
+.idea/
+.DS_Store
